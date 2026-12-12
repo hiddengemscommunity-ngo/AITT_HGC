@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Exam Instructions & Security Rules | AITT 2026</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="global-brand-header"></div>
+
+  <main class="container">
+    <div class="card" style="margin-bottom:1.5rem; border-color: var(--accent-gold);">
+      <span class="badge-pill">STEP 2 • HIDDEN GEMS COMMUNITY (HGC) EXAM INSTRUCTIONS</span>
+      <h2>ALL INDIA TALENT TEST 2026 — Instructions &amp; Security Rules</h2>
+      <div id="candidate-profile-strip" style="margin-top:1rem;"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="color:var(--accent-cyan); margin-bottom:0.85rem;">1. Exam Pattern &amp; System Rules</h3>
+        <ol style="padding-left:1.25rem; display:grid; gap:0.65rem; color:var(--text-muted);">
+          <li><strong style="color:#fff;">Organiser:</strong> Organised by <strong>Hidden Gems Community (HGC)</strong> with ReSearHRs.</li>
+          <li><strong style="color:#fff;">Laptop / Desktop Only:</strong> Mobile phones and tablets are strictly blocked.</li>
+          <li><strong style="color:#fff;">Randomized Paper:</strong> Both question order and A/B/C/D options are uniquely jumbled for every candidate.</li>
+          <li><strong style="color:#fff;">Strict Server Timer:</strong> 30 minutes total. Refreshing the page does not reset your clock.</li>
+        </ol>
+      </div>
+
+      <div class="card" style="border-color: rgba(239, 68, 68, 0.55);">
+        <h3 style="color:var(--accent-red); margin-bottom:0.85rem;">2. Mandatory Proctoring &amp; Disqualification Rules</h3>
+        <ol style="padding-left:1.25rem; display:grid; gap:0.65rem; color:var(--text-muted);">
+          <li><strong style="color:#fff;">Entire Screen Sharing:</strong> You must share your <strong>Entire Screen</strong>. Stopping screen share <strong>3 times</strong> terminates the exam.</li>
+          <li><strong style="color:#fff;">AI Camera &amp; Mic Monitoring:</strong> Keep your face clearly visible. Reaching <strong>5 face violations</strong> (no face / multiple faces) terminates the exam with photo proof logged.</li>
+          <li><strong style="color:#fff;">No Tab Shifting:</strong> Switching tabs or windows <strong>3 times</strong> automatically ends and submits your exam.</li>
+          <li><strong style="color:#fff;">No Copy-Paste:</strong> Copy, paste, cut, and right-click are disabled and logged.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="stats-grid" style="margin-top:1.5rem;">
+      <div class="stat-box"><strong>LAPTOP ONLY</strong><span>Mobile Blocked</span></div>
+      <div class="stat-box"><strong>ENTIRE SCREEN</strong><span>Max 3 Stops</span></div>
+      <div class="stat-box"><strong>AI CAMERA</strong><span>Max 5 Strikes</span></div>
+      <div class="stat-box"><strong>NO TAB SHIFT</strong><span>Max 3 Shifts</span></div>
+    </div>
+
+    <div class="card" style="margin-top:1.5rem; background: rgba(6, 182, 212, 0.06); border: 1.5px solid var(--accent-cyan);">
+      <label style="display:flex; align-items:flex-start; gap:0.75rem; cursor:pointer; font-size:0.95rem;">
+        <input type="checkbox" id="agree-checkbox" style="margin-top:0.3rem; width:18px; height:18px;" onchange="toggleStartButton()" />
+        <span>
+          I confirm my details with <strong>Hidden Gems Community (HGC)</strong> and agree to share my <strong>Entire Screen</strong>, keep my <strong>Camera &amp; Mic ON</strong>, and accept automatic termination if I exceed any proctoring limit.
+        </span>
+      </label>
+
+      <div style="margin-top:1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <a href="index.html" class="btn btn-outline">&larr; Back to Login</a>
+        <button id="start-exam-btn" class="btn btn-gold" disabled style="opacity:0.5; cursor:not-allowed;" onclick="window.location.href='exam.html'">
+          OK — Start Hardware Check &amp; Exam &rarr;
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    if (enforceDesktopOnly()) {
+      renderBrandHeader('instructions');
+      const student = getStudentSession();
+      if (!student) {
+        window.location.href = "index.html";
+      } else {
+        document.getElementById("candidate-profile-strip").innerHTML = `
+          <div class="alert-banner alert-success" style="margin:0;">
+            <span><strong>Verified Candidate:</strong> ${escapeHTML(student.name)} | <strong>ID:</strong> ${escapeHTML(student.candidate_id)} | <strong>Domain:</strong> ${escapeHTML(student.domain)}</span>
+          </div>`;
+      }
+    }
+
+    function toggleStartButton() {
+      const checked = document.getElementById("agree-checkbox").checked;
+      const btn = document.getElementById("start-exam-btn");
+      btn.disabled = !checked;
+      btn.style.opacity = checked ? "1" : "0.5";
+      btn.style.cursor = checked ? "pointer" : "not-allowed";
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AITT 2026 | Hidden Gems Community (HGC) Portal</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div id="global-brand-header"></div>
+
+  <main class="container">
+    <section class="hero-banner">
+      <div>
+        <span class="badge-pill">Organised by Hidden Gems Community (HGC) • National Assessment</span>
+        <h1>ALL INDIA <span>TALENT TEST 2026</span></h1>
+        <p style="color: var(--text-muted); margin-bottom: 1rem;">
+          <strong>Discover • Challenge • Excel</strong> — Enter your participant ID provided by the HGC team to review mandatory rules and enter the proctored assessment.
+        </p>
+
+        <div class="stats-grid">
+          <div class="stat-box"><strong>30 Min</strong><span>Strict Server Timer</span></div>
+          <div class="stat-box"><strong>Laptop Only</strong><span>Mobile Blocked</span></div>
+          <div class="stat-box"><strong>AI Proctored</strong><span>Cam + Full Screen</span></div>
+          <div class="stat-box"><strong>Randomized</strong><span>Unique Paper</span></div>
+        </div>
+      </div>
+
+      <div class="card" style="border-color: var(--accent-cyan);">
+        <h3 style="color:var(--accent-gold); margin-bottom:1rem;">Candidate Login</h3>
+        <form id="login-form" onsubmit="handleStudentLogin(event)">
+          <div class="form-group">
+            <label>Participant ID *</label>
+            <input type="text" id="login-candidate-id" class="form-control" placeholder="Enter your HGC participant ID" autocomplete="off" required />
+          </div>
+          <button type="submit" id="login-btn" class="btn btn-gold" style="width:100%;">
+            Proceed to Exam Instructions &rarr;
+          </button>
+          <p style="font-size:0.78rem; color:var(--text-muted); margin-top:0.75rem;">
+            Each participant ID can be active on one device at a time.
+          </p>
+        </form>
+        <div id="auth-feedback" style="margin-top:0.85rem;"></div>
+      </div>
+    </section>
+
+    <h2 class="section-title">Four Dynamic Domains</h2>
+    <div class="grid-4" id="domains-grid"></div>
+
+    <div class="grid-2" style="margin-top:2rem;">
+      <div class="card">
+        <h3 style="color:var(--accent-gold); margin-bottom:0.85rem;">5-Step Secure Exam Flow</h3>
+        <ol style="padding-left:1.25rem; color:var(--text-muted); display:grid; gap:0.55rem;">
+          <li><strong style="color:#fff;">Verified Login:</strong> Sign in on a Laptop/Desktop using your HGC-issued participant ID.</li>
+          <li><strong style="color:#fff;">Review Rules:</strong> Read mandatory proctoring guidelines and accept the consent declaration.</li>
+          <li><strong style="color:#fff;">Hardware Check:</strong> Enable Webcam, Microphone, and Entire-Screen sharing.</li>
+          <li><strong style="color:#fff;">Randomized Assessment:</strong> Every candidate receives a uniquely shuffled question and option order.</li>
+          <li><strong style="color:#fff;">Server Auto-Evaluation:</strong> Scores and proctoring logs sync directly to the HGC Admin Dashboard.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <h3 style="color:var(--accent-cyan); margin-bottom:0.85rem;">Security &amp; Proctoring Architecture</h3>
+        <ul style="padding-left:1.25rem; color:var(--text-muted); display:grid; gap:0.55rem;">
+          <li><strong style="color:#fff;">AI Face Detection:</strong> Automatically flags missing faces or multiple people with photo proof.</li>
+          <li><strong style="color:#fff;">Entire-Screen Mandate:</strong> Stopping screen share locks the exam and logs a violation.</li>
+          <li><strong style="color:#fff;">Anti-Copy Shield:</strong> Right-click, copy, paste, and DevTools shortcuts are disabled.</li>
+          <li><strong style="color:#fff;">Auto-Disqualification:</strong> Exceeding tab-switch, screen-stop, or face-strike limits auto-submits the test.</li>
+        </ul>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    if (enforceDesktopOnly()) {
+      renderBrandHeader('index');
+      const domainsGrid = document.getElementById("domains-grid");
+      DOMAINS_DATA.forEach(d => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <span style="font-size:0.78rem; font-weight:800; color:${d.color};">DOMAIN ${d.code}</span>
+          <h3 style="font-size:1.08rem; margin:0.35rem 0;">${d.title}</h3>
+          <div class="topic-tags">${d.topics.map(t => `<span class="topic-tag">${t}</span>`).join("")}</div>
+        `;
+        domainsGrid.appendChild(card);
+      });
+    }
+
+    async function handleStudentLogin(e) {
+      e.preventDefault();
+      const feedback = document.getElementById("auth-feedback");
+      if (!sb) {
+        feedback.innerHTML = `<div class="alert-banner alert-danger"><span>Supabase credentials are not configured in app.js yet.</span></div>`;
+        return;
+      }
+
+      const candidateId = document.getElementById("login-candidate-id").value.trim();
+      const btn = document.getElementById("login-btn");
+      btn.disabled = true;
+      btn.textContent = "Verifying...";
+
+      const deviceToken = getStudentDeviceToken(candidateId) || randomHex(32);
+      let data;
+      let error;
+      try {
+        ({ data, error } = await sb.functions.invoke("claim-student-access", {
+          body: { candidateId, deviceToken }
+        }));
+      } catch (requestError) {
+        error = requestError;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Proceed to Exam Instructions →";
+      }
+
+      if (error) {
+        feedback.innerHTML = `<div class="alert-banner alert-danger"><span>Could not verify access right now. Please try again or contact the HGC Admin team.</span></div>`;
+        return;
+      }
+      if (data?.reason === "blocked") {
+        alert("Your portal is BLOCKED due to malpractice violations. Contact the exam admin to unlock it.");
+        return;
+      }
+      if (!data?.ok) {
+        const messages = {
+          invalid: "Participant ID not recognized. Contact the HGC Admin team.",
+          in_use: "This participant ID is already active on another device. Contact an admin if you need it unlocked.",
+          completed: "This participant has already submitted or completed the exam. Single attempt only.",
+          blocked: "Your portal is BLOCKED due to malpractice violations. Contact the exam admin to unlock it."
+        };
+        const message = messages[data?.reason] || "Access could not be verified. Contact the HGC Admin team.";
+        feedback.innerHTML = `<div class="alert-banner alert-warning"><span>${escapeHTML(message)}</span></div>`;
+        return;
+      }
+
+      const student = data.student;
+      if (student.exam_status === "BLOCKED") {
+        alert("Your portal is BLOCKED due to malpractice violations. Contact the exam admin to unlock it.");
+        return;
+      }
+
+      setStudentDeviceToken(candidateId, deviceToken);
+      setStudentSession(student);
+      window.location.href = "instructions.html";
+    }
+  </script>
+</body>
+</html>

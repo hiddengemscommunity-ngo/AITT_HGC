@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Proctored Exam | AITT 2026</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script type="module">
+    import { FaceDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+    window.initMediaPipeFaceDetector = async () => {
+      const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+      return await FaceDetector.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO"
+      });
+    };
+  </script>
+</head>
+<body class="no-copy" oncontextmenu="return false;">
+  <div id="global-brand-header"></div>
+
+  <div id="permission-gate" class="container" style="max-width:650px; margin-top:2rem;">
+    <div class="card" style="border-color:var(--accent-gold); text-align:center; padding:2.5rem;">
+      <h2 style="color:var(--accent-gold); margin-bottom:0.75rem;">Mandatory Proctoring Setup</h2>
+      <p style="color:var(--text-muted); margin-bottom:1.5rem;">
+        Before Question 1 unlocks, you must enable <strong>Camera &amp; Microphone</strong> and share your <strong>Entire Screen</strong>.
+      </p>
+      <div id="gate-status" style="margin-bottom:1.25rem;"></div>
+      <button id="setup-btn" class="btn btn-gold" onclick="startProctoringSetup()">
+        Enable Camera, Entire Screen &amp; Start Exam
+      </button>
+    </div>
+  </div>
+
+  <main id="exam-main" class="container" style="display:none;">
+    <div id="security-alert-box"></div>
+
+    <div class="card" style="margin-bottom:1.25rem; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:1rem; border-color:var(--accent-cyan);">
+      <div>
+        <strong id="exam-candidate-info" style="color:var(--accent-gold);">Loading...</strong>
+        <div style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">
+          <span>Tab Shifts: <strong id="tab-count" style="color:#fff;">0 / 2</strong></span> &nbsp;|&nbsp;
+          <span>Screen Stops: <strong id="screen-count" style="color:#fff;">0 / 2</strong></span> &nbsp;|&nbsp;
+          <span>AI Face Strikes: <strong id="face-count" style="color:#f87171;">0 / 2</strong></span> &nbsp;|&nbsp;
+          <span>Copy Warnings: <strong id="copy-count" style="color:#f87171;">0</strong></span>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:0.75rem;">
+        <button class="btn btn-outline" style="font-size:0.8rem; padding:0.45rem 0.8rem;" onclick="enterFullScreen()">Re-Enter Fullscreen</button>
+        <div style="background:#050811; border:1px solid var(--accent-gold); padding:0.45rem 1rem; border-radius:8px; font-weight:800; color:var(--accent-gold); font-size:1.1rem;">
+          ⏱ <span id="exam-timer">30:00</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="exam-workspace">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; margin-bottom:0.75rem;">
+          <span class="badge-pill" id="q-domain-badge">Domain</span>
+          <span style="font-size:0.85rem; color:var(--text-muted);" id="q-progress">Question 1</span>
+        </div>
+        <h3 id="q-title" style="margin-bottom:0.75rem; font-size:1.15rem;">Loading question...</h3>
+        <div id="q-code-box" class="code-block" style="display:none;"></div>
+        <div id="q-options-list" style="margin-top:1rem;"></div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:1.5rem; padding-top:1rem; border-top:1px solid var(--border-color);">
+          <button class="btn btn-outline" onclick="prevQuestion()">&larr; Previous</button>
+          <div style="display:flex; gap:0.75rem;">
+            <button class="btn btn-primary" onclick="nextQuestion()">Save &amp; Next &rarr;</button>
+            <button class="btn btn-gold" onclick="confirmSubmit()">Final Submit Exam</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid; gap:1.25rem; align-content:start;">
+        <div class="card">
+          <h4 style="color:var(--accent-cyan); margin-bottom:0.5rem;">AI Camera &amp; Screen Monitor</h4>
+          <video id="webcam-preview" autoplay muted playsinline style="width:100%; height:130px; object-fit:cover; border-radius:6px; background:#0f172a;"></video>
+          <small id="ai-status-text" style="color:var(--accent-green); display:block; margin-top:0.4rem;">● AI Face Monitor Active</small>
+        </div>
+        <div class="card">
+          <h4 style="margin-bottom:0.75rem;">Question Palette</h4>
+          <div id="question-palette" style="display:grid; grid-template-columns: repeat(4, 1fr); gap:0.45rem;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="exam-result-screen" class="card" style="display:none; text-align:center; padding:2.5rem;">
+      <h2 style="color:var(--accent-gold);">Exam Results</h2>
+      <div id="result-details"></div>
+    </div>
+  </main>
+
+  <canvas id="snap-canvas" style="display:none;"></canvas>
+
+  <script src="app.js"></script>
+  <script>
+    if (!enforceDesktopOnly()) throw new Error("Mobile blocked");
+    renderBrandHeader('exam');
+
+    const student = getStudentSession();
+    const deviceToken = student ? getStudentDeviceToken(student.candidate_id) : null;
+    if (!student || !sb || !deviceToken) {
+      window.location.href = "index.html";
+      throw new Error("No session");
+    }
+
+    let camStream = null, screenStream = null, faceDetector = null;
+    let aiInterval = null, timerInterval = null, examFinished = false;
+    let questions = [], currentIdx = 0, answers = {};
+    let proctorChannel = null;
+    let proctorInterval = null;
+    let strikes = {
+      tab: student.tab_switches || 0,
+      screen: student.screen_stops || 0,
+      face: student.face_violations || 0,
+      copy: student.copy_warnings || 0
+    };
+    let sessionCheckRunning = false;
+
+    function startLiveCameraBroadcast(videoEl, student) {
+      if (!videoEl || !student) return;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 320;
+      canvas.height = 240;
+      const ctx = canvas.getContext("2d");
+
+      proctorChannel = sb.channel("aitt-live-proctor", {
+        config: { broadcast: { self: false } }
+      });
+
+      proctorChannel.on("broadcast", { event: "force_reset" }, ({ payload }) => {
+        const myId = student.candidate_id || student.candidate_code;
+        if (payload?.candidate_id !== myId) return;
+
+        examFinished = true;
+        clearInterval(timerInterval);
+        clearInterval(aiInterval);
+        stopLiveCameraBroadcast();
+        if (camStream) camStream.getTracks().forEach(track => track.stop());
+        if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+        removeStudentAccessSession(student.candidate_id);
+        alert("Your exam session was reset by the admin. Please log in again to start fresh.");
+        window.location.href = "index.html";
+      });
+
+      proctorChannel.subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          const sendFrame = () => {
+            if (videoEl.readyState < 2 || videoEl.paused) return;
+            ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+            const frame = canvas.toDataURL("image/jpeg", 0.55);
+
+            proctorChannel.send({
+              type: "broadcast",
+              event: "cam_frame",
+              payload: {
+                candidate_id: student.candidate_id || student.candidate_code,
+                name: student.name || student.candidate_name,
+                domain: student.domain || student.exam_domain || "All",
+                violations: (student.tab_switches || 0) + (student.face_violations || 0),
+                frame,
+                ts: Date.now()
+              }
+            });
+          };
+
+          sendFrame();
+          proctorInterval = setInterval(sendFrame, 5000);
+        }
+      });
+    }
+
+    function stopLiveCameraBroadcast() {
+      if (proctorInterval) clearInterval(proctorInterval);
+      if (proctorChannel) sb.removeChannel(proctorChannel);
+      proctorInterval = null;
+      proctorChannel = null;
+    }
+
+    window.addEventListener("beforeunload", stopLiveCameraBroadcast);
+
+    async function verifyExamSession() {
+      if (sessionCheckRunning || examFinished) return;
+      sessionCheckRunning = true;
+      const { data, error } = await sb.functions.invoke("claim-student-access", {
+        body: {
+          action: "verify",
+          candidateId: student.candidate_id,
+          deviceToken
+        }
+      });
+      sessionCheckRunning = false;
+      if (error || data?.valid !== true) {
+        examFinished = true;
+        clearInterval(timerInterval);
+        clearInterval(aiInterval);
+        stopLiveCameraBroadcast();
+        if (camStream) camStream.getTracks().forEach(track => track.stop());
+        if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+        removeStudentAccessSession(student.candidate_id);
+        alert("This participant ID is no longer active on this device. Contact an admin if you need access restored.");
+        window.location.replace("index.html");
+      }
+    }
+
+    const setupButton = document.getElementById("setup-btn");
+    setupButton.disabled = true;
+    verifyExamSession().then(() => {
+      if (!examFinished) {
+        setupButton.disabled = false;
+        setInterval(verifyExamSession, 10000);
+      }
+    });
+
+    function showAlert(msg, level = "danger") {
+      document.getElementById("security-alert-box").innerHTML = `
+        <div class="alert-banner alert-${level}"><span>⚠ <strong>Proctoring Alert:</strong> ${escapeHTML(msg)}</span></div>`;
+    }
+
+    function enterFullScreen() {
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    }
+
+    async function startProctoringSetup() {
+      const gateStatus = document.getElementById("gate-status");
+      const btn = document.getElementById("setup-btn");
+      btn.disabled = true;
+      btn.textContent = "Requesting Permissions...";
+
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio: true });
+        const videoElement = document.getElementById("webcam-preview");
+        videoElement.srcObject = camStream;
+        startLiveCameraBroadcast(videoElement, student);
+
+        if (questions.length === 0 && !(await loadAndRandomizeQuestions())) {
+          stopLiveCameraBroadcast();
+          camStream.getTracks().forEach(track => track.stop());
+          camStream = null;
+          btn.disabled = false;
+          btn.textContent = "Retry Camera & Entire Screen Setup";
+          return;
+        }
+
+        screenStream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "monitor" }, audio: false });
+        const screenTrack = screenStream.getVideoTracks()[0];
+        const settings = screenTrack.getSettings();
+        if (settings.displaySurface && settings.displaySurface !== "monitor") {
+          screenStream.getTracks().forEach(t => t.stop());
+          throw new Error("You MUST select 'Entire Screen' (not a single tab or window). Please try again.");
+        }
+
+        screenTrack.addEventListener("ended", async () => {
+          if (examFinished) return;
+          strikes.screen++;
+          updateTelemetryUI();
+          await reportViolation("screen_stop");
+          if (strikes.screen >= LIMITS.MAX_SCREEN_STOPS) {
+            submitExam("Terminated (Screen Share Stopped)");
+          } else {
+            document.getElementById("exam-main").style.display = "none";
+            document.getElementById("permission-gate").style.display = "block";
+            btn.disabled = false;
+            btn.textContent = "Re-Share Entire Screen & Resume Exam";
+          }
+        });
+
+        if (!timerInterval) await initServerTimer();
+
+        if (!faceDetector && window.initMediaPipeFaceDetector) {
+          try {
+            faceDetector = await window.initMediaPipeFaceDetector();
+            startAIMonitor();
+          } catch {
+            document.getElementById("ai-status-text").textContent = "● Camera Active (AI Fallback Mode)";
+          }
+        }
+
+        enterFullScreen();
+        document.getElementById("permission-gate").style.display = "none";
+        document.getElementById("exam-main").style.display = "block";
+        document.getElementById("exam-candidate-info").textContent = `${student.name} (${student.candidate_id}) • ${student.domain}`;
+        updateTelemetryUI();
+        renderQuestion();
+      } catch (err) {
+        gateStatus.innerHTML = `<div class="alert-banner alert-danger"><span>${escapeHTML(err.message || "Camera and Entire Screen permissions are mandatory.")}</span></div>`;
+        btn.disabled = false;
+        btn.textContent = "Retry Camera & Entire Screen Setup";
+      }
+    }
+
+    async function saveExamProgress(includeQuestions = false) {
+      if (examFinished) return;
+      const candidateCode = student.candidate_id || student.candidate_code;
+
+      localStorage.setItem(`aitt_progress_${candidateCode}`, JSON.stringify({
+        answers,
+        currentIdx
+      }));
+
+      await sb.rpc("save_exam_progress", {
+        p_candidate_code: candidateCode,
+        p_questions: includeQuestions ? questions : null,
+        p_answers: answers,
+        p_current_idx: currentIdx
+      });
+    }
+
+    async function loadAndRandomizeQuestions() {
+      const candidateCode = student.candidate_id || student.candidate_code;
+      const { data: saved } = await sb.rpc("get_exam_progress", {
+        p_candidate_code: candidateCode
+      });
+
+      if (saved?.ok && Array.isArray(saved.saved_questions) && saved.saved_questions.length > 0) {
+        questions = saved.saved_questions;
+        answers = saved.saved_answers || {};
+        currentIdx = Math.min(saved.current_question_idx || 0, questions.length - 1);
+        if (saved.exam_started_at) {
+          student.exam_started_at = saved.exam_started_at;
+          setStudentSession(student);
+        }
+        return true;
+      }
+
+      const { data: rawQuestions, error } = await sb.rpc("get_random_exam_questions", {
+        p_domain: student.exam_domain || student.domain || "All",
+        p_limit: 40,
+        p_candidate_code: candidateCode
+      });
+
+      if (error || !rawQuestions || rawQuestions.length === 0) {
+        document.getElementById("gate-status").innerHTML = `<div class="alert-banner alert-danger"><span>${escapeHTML(error?.message || "No questions found for your domain.")}</span></div>`;
+        return false;
+      }
+
+      questions = rawQuestions.map(q => ({
+        id: q.question_uuid,
+        domain: q.exam_domain,
+        question_text: q.question_content,
+        code_snippet: q.question_code,
+        shuffledOptions: q.shuffled_options,
+        marks: q.marks
+      }));
+
+      const { data: saveRes } = await sb.rpc("save_exam_progress", {
+        p_candidate_code: candidateCode,
+        p_questions: questions,
+        p_answers: answers,
+        p_current_idx: 0
+      });
+
+      if (saveRes?.exam_started_at) {
+        student.exam_started_at = saveRes.exam_started_at;
+        setStudentSession(student);
+      }
+      return true;
+    }
+
+    async function initServerTimer() {
+      const startTime = student.exam_started_at ? new Date(student.exam_started_at).getTime() : Date.now();
+      const endTime = startTime + EXAM_DURATION_MINUTES * 60 * 1000;
+
+      if (endTime - Date.now() <= 0) {
+        await submitExam("Time Over - Auto Submitted");
+        return;
+      }
+
+      timerInterval = setInterval(async () => {
+        const leftMs = endTime - Date.now();
+        if (leftMs <= 0) {
+          clearInterval(timerInterval);
+          document.getElementById("exam-timer").textContent = "00:00";
+          alert("Time is over! Your exam is being automatically submitted with all saved answers.");
+          await submitExam("Time Over - Auto Submitted");
+          return;
+        }
+        const totalSec = Math.floor(leftMs / 1000);
+        document.getElementById("exam-timer").textContent =
+          `${String(Math.floor(totalSec / 60)).padStart(2, "0")}:${String(totalSec % 60).padStart(2, "0")}`;
+      }, 1000);
+    }
+
+    function startAIMonitor() {
+      const video = document.getElementById("webcam-preview");
+      aiInterval = setInterval(async () => {
+        if (examFinished || !faceDetector || video.readyState < 2) return;
+        const result = faceDetector.detectForVideo(video, performance.now());
+        const count = result.detections ? result.detections.length : 0;
+
+        if (count === 0 || count > 1) {
+          strikes.face++;
+          updateTelemetryUI();
+          const reason = count === 0 ? "No Face Detected" : `Multiple Faces Detected (${count})`;
+          showAlert(`${reason} — Strike ${strikes.face}/${LIMITS.MAX_FACE_VIOLATIONS}`, "danger");
+          await reportViolation("face_violation");
+          if (strikes.face >= LIMITS.MAX_FACE_VIOLATIONS) submitExam("Terminated (AI Face Violations)");
+        }
+      }, 3000);
+    }
+
+    async function reportViolation(violationType) {
+      await saveExamProgress(false);
+      const candidateCode = student.candidate_id || student.candidate_code;
+      const { data, error } = await sb.rpc("log_exam_violation", {
+        p_candidate_code: candidateCode,
+        p_violation_type: violationType,
+        p_evidence_url: null
+      });
+
+      if (error) {
+        console.error("Violation RPC failed:", error.message);
+        return;
+      }
+
+      if (typeof proctorChannel !== "undefined" && proctorChannel) {
+        proctorChannel.send({
+          type: "broadcast",
+          event: "violation_alert",
+          payload: { candidate_id: candidateCode, type: violationType }
+        });
+      }
+
+      if (data?.is_blocked) {
+        examFinished = true;
+        clearInterval(timerInterval);
+        clearInterval(aiInterval);
+        stopLiveCameraBroadcast();
+        if (camStream) camStream.getTracks().forEach(track => track.stop());
+        if (screenStream) screenStream.getTracks().forEach(track => track.stop());
+        removeStudentAccessSession(candidateCode);
+        alert("You have reached 2 malpractice violations. Your exam is now BLOCKED.");
+        window.location.href = "index.html";
+      } else {
+        alert(`Warning: ${violationType.replace("_", " ")} detected! 2 violations will block your exam.`);
+      }
+    }
+
+    document.addEventListener("visibilitychange", async () => {
+      if (document.hidden && !examFinished && document.getElementById("exam-main").style.display === "block") {
+        strikes.tab++;
+        updateTelemetryUI();
+        showAlert(`Tab Switch Detected (${strikes.tab}/${LIMITS.MAX_TAB_SWITCHES})`, "danger");
+        await reportViolation("tab_switch");
+        if (strikes.tab >= LIMITS.MAX_TAB_SWITCHES) submitExam("Terminated (Tab Switching)");
+      }
+    });
+
+    ["copy", "cut", "paste"].forEach(evt => {
+      document.addEventListener(evt, e => {
+        e.preventDefault();
+        if (examFinished) return;
+        strikes.copy++;
+        updateTelemetryUI();
+        showAlert(`Copy/Paste (${evt.toUpperCase()}) is disabled!`, "warning");
+        reportViolation("copy_warning");
+      });
+    });
+
+    document.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && ["c", "v", "x", "u", "s", "p"].includes(e.key.toLowerCase())) e.preventDefault();
+    });
+
+    function updateTelemetryUI() {
+      document.getElementById("tab-count").textContent = `${strikes.tab} / ${LIMITS.MAX_TAB_SWITCHES}`;
+      document.getElementById("screen-count").textContent = `${strikes.screen} / ${LIMITS.MAX_SCREEN_STOPS}`;
+      document.getElementById("face-count").textContent = `${strikes.face} / ${LIMITS.MAX_FACE_VIOLATIONS}`;
+      document.getElementById("copy-count").textContent = strikes.copy;
+    }
+
+    function renderQuestion() {
+      const q = questions[currentIdx];
+      if (!q) return;
+      document.getElementById("q-domain-badge").textContent = q.domain;
+      document.getElementById("q-progress").textContent = `Question ${currentIdx + 1} of ${questions.length}`;
+      document.getElementById("q-title").textContent = q.question_text;
+
+      const codeBox = document.getElementById("q-code-box");
+      if (q.code_snippet) { codeBox.style.display = "block"; codeBox.textContent = q.code_snippet; }
+      else { codeBox.style.display = "none"; }
+
+      const list = document.getElementById("q-options-list");
+      list.innerHTML = "";
+      q.shuffledOptions.forEach((opt, i) => {
+        const btn = document.createElement("button");
+        btn.className = "option-item" + (answers[q.id] === opt.key ? " chosen" : "");
+        btn.innerHTML = `<strong>${String.fromCharCode(65 + i)}.</strong> ${escapeHTML(opt.text)}`;
+        btn.onclick = () => {
+          answers[q.id] = opt.key;
+          renderQuestion();
+          saveExamProgress(false);
+        };
+        list.appendChild(btn);
+      });
+
+      const palette = document.getElementById("question-palette");
+      palette.innerHTML = "";
+      questions.forEach((item, idx) => {
+        const b = document.createElement("button");
+        b.className = "btn " + (idx === currentIdx ? "btn-gold" : answers[item.id] ? "btn-primary" : "btn-outline");
+        b.style.padding = "0.4rem";
+        b.textContent = `Q${idx + 1}`;
+        b.onclick = () => {
+          currentIdx = idx;
+          renderQuestion();
+          saveExamProgress(false);
+        };
+        palette.appendChild(b);
+      });
+    }
+
+    function nextQuestion() {
+      if (currentIdx < questions.length - 1) {
+        currentIdx++;
+        renderQuestion();
+        saveExamProgress(false);
+      }
+    }
+
+    function prevQuestion() {
+      if (currentIdx > 0) {
+        currentIdx--;
+        renderQuestion();
+        saveExamProgress(false);
+      }
+    }
+    function confirmSubmit() { if (confirm("Are you sure you want to submit your exam?")) submitExam("Submitted"); }
+
+    async function submitExam(finalStatus) {
+      if (examFinished) return;
+      examFinished = true;
+      clearInterval(timerInterval);
+      clearInterval(aiInterval);
+      stopLiveCameraBroadcast();
+      if (camStream) camStream.getTracks().forEach(t => t.stop());
+      if (screenStream) screenStream.getTracks().forEach(t => t.stop());
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+
+      const candidateCode = student.candidate_id || student.candidate_code;
+      const { data: gradeData, error: gradeErr } = await sb.rpc("submit_candidate_exam", {
+        p_candidate_code: candidateCode,
+        p_answers: answers,
+        p_total_questions: questions.length,
+        p_final_status: finalStatus
+      });
+
+      const score = gradeErr ? 0 : (gradeData?.score ?? 0);
+
+      await sb.functions.invoke("claim-student-access", {
+        body: { action: "release", candidateId: candidateCode, deviceToken }
+      });
+
+      removeStudentAccessSession(candidateCode);
+      localStorage.removeItem(`aitt_progress_${candidateCode}`);
+      document.getElementById("permission-gate").style.display = "none";
+      document.getElementById("exam-workspace").style.display = "none";
+      document.getElementById("exam-main").style.display = "block";
+      const res = document.getElementById("exam-result-screen");
+      res.style.display = "block";
+      document.getElementById("result-details").innerHTML = `
+        <span class='badge-pill'>${escapeHTML(finalStatus.toUpperCase())}</span>
+        <div style='margin:1.5rem 0;'>Thank you, <strong>${escapeHTML(student.name)}</strong>.<br>Your responses have been recorded.</div>
+        <div><strong>Score:</strong> ${score} / ${questions.length}</div>
+        <div><strong>Tab Shifts:</strong> ${strikes.tab} &nbsp;|&nbsp; <strong>Screen Stops:</strong> ${strikes.screen} &nbsp;|&nbsp; <strong>AI Face Strikes:</strong> ${strikes.face} &nbsp;|&nbsp; <strong>Copy Warnings:</strong> ${strikes.copy}</div>
+        <div style='margin-top:1.5rem; color:var(--text-muted);'>You may now close this window.</div>
+        <a href="index.html" class="btn btn-outline">Return to Portal</a>
+      `;
+    }
+  </script>
+</body>
+</html>
