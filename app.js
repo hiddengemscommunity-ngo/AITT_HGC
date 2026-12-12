@@ -12,8 +12,8 @@ const LIMITS = {
 };
 
 const LOGO_PATHS = {
-  hgc: "./HGC/hgc.jpeg",
-  resear: "./HGC/ReSear.jpeg"
+  hgc: "./hgc.jpeg",
+  resear: "./ReSear.jpeg"
 };
 
 const DOMAINS_DATA = [
